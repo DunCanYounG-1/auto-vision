@@ -1,0 +1,68 @@
+name: Export ONNX (PC stage)
+
+# 在 PC 上跑：训练完成后导出 ONNX 作为四平台共同入口
+# 触发：push 到 main / 手动 / 模型权重变更
+
+on:
+  push:
+    paths:
+      - 'weights/*.pt'
+      - 'training/*.py'
+  workflow_dispatch:
+    inputs:
+      weight_path:
+        description: PyTorch 权重路径
+        default: weights/best.pt
+      imgsz:
+        default: '640'
+      opset:
+        default: '12'
+
+jobs:
+  export-onnx:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install deps
+        run: |
+          pip install --upgrade pip
+          pip install ultralytics onnx onnxsim onnxruntime
+
+      - name: Export ONNX
+        env:
+          WEIGHT: ${{ github.event.inputs.weight_path || 'weights/best.pt' }}
+          IMGSZ: ${{ github.event.inputs.imgsz || '640' }}
+          OPSET: ${{ github.event.inputs.opset || '12' }}
+        run: |
+          yolo export model=$WEIGHT format=onnx opset=$OPSET simplify=True imgsz=$IMGSZ dynamic=False
+          python -c "
+          import onnx, sys
+          m = onnx.load('${WEIGHT%.pt}.onnx')
+          onnx.checker.check_model(m)
+          for i in m.graph.input:
+              dims = [d.dim_value for d in i.type.tensor_type.shape.dim]
+              assert all(d > 0 for d in dims), f'输入 {i.name} 含动态轴 {dims}'
+          print('ONNX OK')
+          "
+
+      - name: ONNX runtime smoke test
+        run: |
+          python -c "
+          import onnxruntime as ort, numpy as np, glob
+          onnx_path = glob.glob('weights/*.onnx')[0]
+          s = ort.InferenceSession(onnx_path)
+          x = np.random.rand(1, 3, ${{ github.event.inputs.imgsz || '640' }}, ${{ github.event.inputs.imgsz || '640' }}).astype(np.float32)
+          out = s.run(None, {s.get_inputs()[0].name: x})
+          print('inference OK, outputs:', [o.shape for o in out])
+          "
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-onnx
+          path: weights/*.onnx
+          retention-days: 30

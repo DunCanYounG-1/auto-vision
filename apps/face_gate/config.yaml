@@ -1,0 +1,29 @@
+# face_gate — 人脸门禁完整闭环
+# 流程: detect → align → encode → search(DB) → log(allow/deny)
+
+app_name: face_gate
+task: face_pipeline
+policy_ref: policies/task_policy.yaml
+
+# Pipeline 关键阈值
+detect_conf: 0.5            # 检测置信度
+recognize_threshold: 0.4    # ArcFace 余弦阈值 (0.4-0.6 经验)
+
+# 抗欺诈
+require_liveness: false     # P2 加：双目深度 / 反射 / 眨眼
+debounce_seconds: 3         # 同人 3 秒内不重复识别
+
+# DB
+db_path: ./face_db.npz       # 序列化路径
+
+# 输入
+source:
+  type: file                # file / rtsp / csi / usb
+  uri: 0
+
+# 输出
+output:
+  show_window: true
+  save_video: null
+  json_log: ./gate_events.jsonl
+  trigger_relay: false      # 真门禁场景：识别成功触发 GPIO

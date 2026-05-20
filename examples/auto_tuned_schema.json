@@ -1,0 +1,112 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "auto-vision benchmark_tuner output schema",
+  "description": "policies/<device_id>_auto_tuned.yaml 转 JSON 后应符合此 schema. R3 codex 收尾要求：可被 CI 或上层工具解析",
+  "type": "object",
+  "required": ["_meta", "_audit_trail"],
+  "properties": {
+    "_meta": {
+      "type": "object",
+      "required": ["tuner_version", "tuned_at", "alias", "platform", "task",
+                   "target_fps", "candidates_run", "best_candidate_explanation"],
+      "properties": {
+        "tuner_version": {"type": "string", "enum": ["r3"]},
+        "tuned_at": {"type": "string", "format": "date-time"},
+        "alias": {"type": "string"},
+        "platform": {"type": "string",
+                      "enum": ["k230", "maixcam", "maixcam2", "rk3588", "jetson_orin_nano_super"]},
+        "task": {"type": "string", "enum": ["detection", "tracking", "ocr"]},
+        "target_fps": {"type": "integer", "minimum": 1, "maximum": 240},
+        "candidates_run": {"type": "integer", "minimum": 1, "maximum": 18,
+                            "description": "理论上限 18（剪枝后），建议 ≤ 6（early-stop）"},
+        "best_candidate_explanation": {
+          "type": "string",
+          "description": "可解释字段 — codex 验收硬要求"
+        }
+      }
+    },
+    "detection": {
+      "type": "object",
+      "patternProperties": {
+        "^(k230|maixcam|maixcam2|rk3588|jetson_orin_nano_super)$": {
+          "$ref": "#/$defs/PerPlatformConfig"
+        }
+      }
+    },
+    "tracking": {
+      "$ref": "#/$defs/PerTaskMap"
+    },
+    "ocr": {
+      "$ref": "#/$defs/PerTaskMap"
+    },
+    "_audit_trail": {
+      "type": "array",
+      "description": "每个候选的实测结果",
+      "items": {
+        "type": "object",
+        "required": ["candidate", "status", "explanation"],
+        "properties": {
+          "candidate": {"type": "string",
+                         "description": "格式 model_imgsz_quant_tracker，例 yolo11s_640_int8_bytetrack"},
+          "status": {"type": "string",
+                      "enum": ["ok", "fail", "skip_no_model", "missing_dependency"]},
+          "fps": {"type": "number", "minimum": 0},
+          "latency_ms": {"type": "number", "minimum": 0},
+          "explanation": {"type": "string"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "PerTaskMap": {
+      "type": "object",
+      "patternProperties": {
+        "^(k230|maixcam|maixcam2|rk3588|jetson_orin_nano_super)$": {
+          "$ref": "#/$defs/PerPlatformConfig"
+        }
+      }
+    },
+    "PerPlatformConfig": {
+      "type": "object",
+      "required": ["model", "imgsz", "quant"],
+      "properties": {
+        "model": {"type": "string"},
+        "imgsz": {"type": "integer", "multipleOf": 32, "minimum": 160, "maximum": 1920},
+        "quant": {"type": "string", "enum": ["int8", "fp16", "fp32"]},
+        "tracker": {"type": "string"},
+        "measured_fps": {"type": "number", "minimum": 0},
+        "measured_latency_ms": {"type": "number", "minimum": 0},
+        "target_fps": {"type": "integer"}
+      }
+    }
+  },
+  "examples": [
+    {
+      "_meta": {
+        "tuner_version": "r3",
+        "tuned_at": "2026-05-20T11:23:45",
+        "alias": "rk3588-lab",
+        "platform": "rk3588",
+        "task": "detection",
+        "target_fps": 30,
+        "candidates_run": 3,
+        "best_candidate_explanation": "NPU 6.0 TOPS → model yolo11s | max_imgsz 640 → 640 | preferred_quant int8 | backend rknn → tracker bytetrack"
+      },
+      "detection": {
+        "rk3588": {
+          "model": "yolo11s",
+          "imgsz": 640,
+          "quant": "int8",
+          "tracker": "bytetrack",
+          "measured_fps": 95.3,
+          "measured_latency_ms": 10.5,
+          "target_fps": 30
+        }
+      },
+      "_audit_trail": [
+        {"candidate": "yolo11s_640_int8_bytetrack", "status": "ok", "fps": 95.3, "latency_ms": 10.5,
+         "explanation": "首选最强组合 → 一次达标 early-stop"}
+      ]
+    }
+  ]
+}

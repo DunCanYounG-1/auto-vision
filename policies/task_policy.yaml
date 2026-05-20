@@ -1,0 +1,170 @@
+# task_policy.yaml — 3 任务 × 5 平台 capability matrix
+# 这是"算法替换表"：根据 device_profile 自动选择模型/imgsz/tracker
+# benchmark_tuner 可生成 policies/<device>_auto_tuned.yaml 覆盖此默认
+
+# ============ Detection ============
+detection:
+  k230:
+    model: yolo11n
+    imgsz: 320
+    quant: int8
+    tracker: roi_centroid       # BoxMOT 在 CanMV 跑不了，用轻量 ROI
+    use_roi_inference: true
+    target_fps: 15
+    fallback_when_busy:
+      reduce_imgsz: 256
+      skip_frames: 2
+    model_zoo_key: yolo11n_k230_320_int8
+
+  maixcam:
+    model: yolo11n
+    imgsz: 320
+    quant: int8
+    tracker: roi_centroid
+    use_roi_inference: true
+    target_fps: 30
+    fallback_when_busy:
+      reduce_imgsz: 256
+    model_zoo_key: yolo11n_maixcam_320_int8
+
+  maixcam2:
+    model: yolo11s
+    imgsz: 640
+    quant: int8
+    tracker: bytetrack
+    use_roi_inference: false
+    target_fps: 60
+    fallback_when_busy:
+      reduce_imgsz: 480
+    model_zoo_key: yolo11s_maixcam2_640_int8
+
+  rk3588:
+    model: yolo11s
+    imgsz: 640
+    quant: int8
+    tracker: bytetrack
+    npu_core_mask: NPU_CORE_0_1_2
+    use_roi_inference: false
+    target_fps: 60
+    fallback_when_busy:
+      reduce_imgsz: 480
+      npu_core_mask: NPU_CORE_0_1
+    model_zoo_key: yolo11s_rk3588_640_int8
+
+  jetson_orin_nano_super:
+    model: yolo11m
+    imgsz: 640
+    quant: fp16
+    tracker: botsort
+    use_reid: true
+    use_savant: true            # 直接走 Savant pipeline
+    target_fps: 60
+    fallback_when_busy:
+      reduce_imgsz: 480
+      model: yolo11s
+    model_zoo_key: yolo11m_jetson_640_fp16
+
+
+# ============ Tracking ============
+# 注：tracking 不独立部署，附属于 detection。但提供 tracker 选型矩阵
+tracking:
+  k230:
+    tracker: roi_centroid       # 自实现 KCF/centroid lite
+    max_objects: 5
+    note: "BoxMOT 依赖 lap/scipy，CanMV 跑不了"
+
+  maixcam:
+    tracker: roi_centroid
+    max_objects: 5
+    note: "同上"
+
+  maixcam2:
+    tracker: bytetrack
+    boxmot_backend: python
+    max_objects: 30
+    note: "AX620E 算力够，可用完整 ByteTrack"
+
+  rk3588:
+    tracker: bytetrack
+    boxmot_backend: cpp         # BoxMOT 有 C++ 实现
+    max_objects: 100
+
+  jetson_orin_nano_super:
+    tracker: botsort_reid
+    boxmot_backend: python
+    use_reid: true
+    reid_model: osnet_x0_25_msmt17
+    max_objects: 200
+
+
+# ============ OCR ============
+# 两阶段 pipeline：det（找文本框）+ rec（识别字符）
+ocr:
+  k230:
+    model: ppocr_v4_mobile_det_lite
+    rec_model: ppocr_v4_mobile_rec_lite
+    imgsz: 320
+    quant: int8
+    target_fps: 5               # OCR 慢，FPS 期望不高
+    note: "MaixHub 已有现成 PPOCR-K230 模型"
+
+  maixcam:
+    model: ppocr_v4_mobile_det_lite
+    rec_model: ppocr_v4_mobile_rec_lite
+    imgsz: 320
+    quant: int8
+    target_fps: 10
+
+  maixcam2:
+    model: ppocr_v4_mobile_det
+    rec_model: ppocr_v4_mobile_rec
+    imgsz: 640
+    quant: int8
+    target_fps: 20
+
+  rk3588:
+    model: ppocr_v4_server_det
+    rec_model: ppocr_v4_server_rec
+    imgsz: 640
+    quant: int8
+    target_fps: 30
+
+  jetson_orin_nano_super:
+    model: ppocr_v4_server_det
+    rec_model: ppocr_v4_server_rec
+    imgsz: 960
+    quant: fp16
+    target_fps: 60
+
+
+# ============ image_quality（前/后处理可热插拔）============
+image_quality:
+  k230:
+    pre: [sensor_isp_auto]      # CanMV sensor 自带 ISP
+    post: []                    # 算力不够
+  maixcam:
+    pre: [sensor_isp_auto]
+    post: []
+  maixcam2:
+    pre: [isp_autotune]
+    post: [lowlight]             # AX620E 算力允许
+  rk3588:
+    pre: [isp_autotune]
+    post: [lowlight]
+  jetson_orin_nano_super:
+    pre: [nvargus_isp]
+    post: [lowlight]
+
+
+# ============ 平台别名（adapter/detect 输出可能用这些）============
+_aliases:
+  maixcam_pro: maixcam       # MaixCAM-Pro 用 MaixCAM 同一份配置
+  rk3576: rk3588             # RK3576 用 RK3588 同一份配置（NPU 算力差异自适应）
+
+
+# ============ 全局 schema 标识（pipeline_config.py 用）============
+_meta:
+  version: "1.1"
+  policy_format: r3
+  tasks: [detection, tracking, ocr]
+  platforms: [k230, maixcam, maixcam_pro, maixcam2, rk3588, rk3576, jetson_orin_nano_super]

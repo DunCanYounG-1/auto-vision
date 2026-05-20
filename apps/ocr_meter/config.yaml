@@ -1,0 +1,24 @@
+# ocr_meter — OCR 读表 demo
+# 两阶段：YOLO 找表盘 → PP-OCR 读数字
+
+app_name: ocr_meter
+task: ocr
+policy_ref: policies/task_policy.yaml
+policy_task: ocr
+
+# 表盘检测（可选：先 YOLO 定位 ROI 再喂 OCR，提速 5×）
+roi_detector:
+  enabled: true
+  detector_model: yolo11n.pt
+  detector_classes: [0]            # 默认人，演示可重新训成"表盘"
+  conf: 0.25
+
+# OCR 配置（由 task_policy.yaml ocr.<platform> 提供）
+
+source:
+  type: file
+  uri: ./meter_test.jpg
+
+output:
+  json_log: ./readings.jsonl
+  show_window: true

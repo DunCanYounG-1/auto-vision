@@ -1,0 +1,32 @@
+# traffic_count app — 车流统计（detection + tracker + LineZone 计数）
+# 演示 auto-vision 完整 pipeline：algo + adapters + scheduler
+
+app_name: traffic_count
+task: detection
+classes_of_interest: [2, 3, 5, 7]   # car, motorcycle, bus, truck
+
+# 用 task_policy 选择对应平台的 model/imgsz/quant
+policy_ref: policies/task_policy.yaml
+policy_task: detection
+
+# LineZone 计数线（normalized 0-1，相对画面）
+counting_line:
+  start: [0.0, 0.55]
+  end:   [1.0, 0.55]
+
+# 输入源
+source:
+  type: file              # file / rtsp / csi / usb
+  uri: ./test.mp4         # 或 rtsp://... 或 0 / 11 / csi
+
+# 自适应运行时
+scheduler:
+  target_fps: 30
+  enable_roi: true
+  imgsz_steps: [640, 480, 320]
+
+# 输出
+output:
+  show_window: true
+  save_video: null         # 路径或 null
+  json_log: ./events.jsonl

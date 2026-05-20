@@ -1,0 +1,44 @@
+name: Convert ONNX → TensorRT engine (Jetson)
+
+# TRT engine 必须在目标 GPU 上生成，所以这里用 self-hosted runner
+# 配置: 在 Jetson Orin Nano Super 上注册 self-hosted runner，打 label "jetson-orin-nano-super"
+
+on:
+  workflow_dispatch:
+
+jobs:
+  trt-build:
+    runs-on: [self-hosted, jetson-orin-nano-super]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download ONNX
+        uses: actions/download-artifact@v4
+        with:
+          name: model-onnx
+          path: weights/
+
+      - name: trtexec FP16
+        run: |
+          ONNX=$(ls weights/*.onnx | head -1)
+          /usr/src/tensorrt/bin/trtexec \
+            --onnx=$ONNX \
+            --saveEngine=weights/model_fp16.engine \
+            --fp16 \
+            --memPoolSize=workspace:1024
+
+      - name: Smoke test
+        run: |
+          python3 -c "
+          import tensorrt as trt
+          with open('weights/model_fp16.engine','rb') as f:
+              data = f.read()
+          runtime = trt.Runtime(trt.Logger(trt.Logger.WARNING))
+          engine = runtime.deserialize_cuda_engine(data)
+          print('engine OK, IO tensors:', engine.num_io_tensors)
+          "
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-engine-jetson
+          path: weights/*.engine

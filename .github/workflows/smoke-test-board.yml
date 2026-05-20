@@ -1,0 +1,54 @@
+name: Smoke test on actual board (self-hosted)
+
+# 把 RKNN/engine 推到真机，跑一张图，验证输出 shape 合理
+# 配置: 在板端注册 self-hosted runner，按平台打 label
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [rk3588, jetson-orin-nano-super]
+        default: rk3588
+
+jobs:
+  smoke:
+    runs-on: [self-hosted, "${{ github.event.inputs.platform }}"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download artifact (rk3588)
+        if: github.event.inputs.platform == 'rk3588'
+        uses: actions/download-artifact@v4
+        with:
+          name: model-rknn-rk3588
+          path: weights/
+
+      - name: Download artifact (jetson)
+        if: github.event.inputs.platform == 'jetson-orin-nano-super'
+        uses: actions/download-artifact@v4
+        with:
+          name: model-engine-jetson
+          path: weights/
+
+      - name: RK3588 smoke
+        if: github.event.inputs.platform == 'rk3588'
+        run: |
+          python3 -c "
+          from rknnlite.api import RKNNLite
+          import glob, numpy as np
+          r = RKNNLite()
+          r.load_rknn(glob.glob('weights/*.rknn')[0])
+          r.init_runtime(core_mask=RKNNLite.NPU_CORE_0_1_2)
+          x = np.random.randint(0,255,(1,640,640,3),dtype=np.uint8)
+          out = r.inference(inputs=[x])
+          print('OK outputs:', [o.shape for o in out])
+          r.release()
+          "
+
+      - name: Jetson smoke
+        if: github.event.inputs.platform == 'jetson-orin-nano-super'
+        run: |
+          /usr/src/tensorrt/bin/trtexec \
+            --loadEngine=$(ls weights/*.engine | head -1) \
+            --iterations=10 --warmUp=200

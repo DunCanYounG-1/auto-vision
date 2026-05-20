@@ -1,0 +1,91 @@
+# device_profile.yaml — 5 平台硬件画像 baseline
+# 用于 budget_pruner 决定候选范围，scheduler 决定 frame_skip/ROI 策略
+# 此文件为出厂常量，benchmark_tuner 不修改它
+
+profiles:
+
+  k230:
+    name: K230
+    npu_tops: 1.0           # INT8 TOPS
+    npu_type: KPU
+    cpu_cores: 2             # 双 RISC-V C908
+    ram_mb: 1024             # 视板型 512/1024/2048
+    backend: nncase
+    max_imgsz: 320           # KPU 内存限制
+    preferred_quant: int8
+    has_ssh: false           # 多数 K230 板无网络
+    has_serial: true
+    transport: [serial, sdcard]
+    pipeline_style: native   # 用 CanMV-MicroPython 内嵌，不做异步 pipeline
+    runtime_budget_ms: 50    # 单帧推理预算 → 20 FPS 目标
+    notes: "RISC-V + KPU，CanMV-MicroPython，无 Linux"
+
+  maixcam:
+    name: MaixCAM / MaixCAM-Pro
+    npu_tops: 1.0
+    npu_type: CV181x         # 算丰 TPU
+    cpu_cores: 1             # C906
+    ram_mb: 512
+    backend: tpu_mlir
+    model_format: cvimodel
+    max_imgsz: 320
+    preferred_quant: int8
+    has_ssh: true            # MaixCAM 有简化 Linux + SSH
+    has_serial: true
+    transport: [ssh, serial]
+    pipeline_style: native   # MaixPy 高层 API，nn.YOLO11 内嵌
+    runtime_budget_ms: 33    # 30 FPS 目标
+    notes: "Sipeed 简化 Linux + MaixPy v4，nn.YOLO11 内置"
+
+  maixcam2:
+    name: MaixCAM2
+    npu_tops: 18.0
+    npu_type: AX620E
+    cpu_cores: 2
+    ram_mb: 1024
+    backend: pulsar2
+    model_format: axmodel
+    max_imgsz: 640
+    preferred_quant: int8
+    has_ssh: true
+    has_serial: true
+    transport: [ssh, serial]
+    pipeline_style: native
+    runtime_budget_ms: 16    # 60 FPS 目标
+    notes: "AX620E，18 TOPS，MaixPy v4 同款 API"
+
+  rk3588:
+    name: RK3588 / RK3576
+    npu_tops: 6.0
+    npu_type: rknpu2
+    npu_cores: 3             # RK3588 三核
+    cpu_cores: 8             # 4×A76 + 4×A55
+    ram_mb: 8192             # 4 / 8 / 16 GB
+    backend: rknn
+    model_format: rknn
+    max_imgsz: 640
+    preferred_quant: int8
+    has_ssh: true
+    has_serial: false
+    transport: [ssh]
+    pipeline_style: gstreamer   # 走自实现 GStreamer/cv2 三线程
+    runtime_budget_ms: 16
+    notes: "Radxa Rock5/OPi5/AIM7 等，6 TOPS NPU 三核并联"
+
+  jetson_orin_nano_super:
+    name: Jetson Orin Nano Super 8GB
+    npu_tops: 67.0           # GPU + 2 NVDLA
+    npu_type: tensor_cores
+    cpu_cores: 6             # 6×A78AE
+    ram_mb: 8192
+    backend: tensorrt
+    model_format: engine
+    max_imgsz: 1280
+    preferred_quant: fp16    # TRT 10 INT8 有 YOLO 兼容问题
+    has_ssh: true
+    has_serial: false
+    transport: [ssh]
+    pipeline_style: savant    # 走 Savant adapter，不自写
+    runtime_budget_ms: 16
+    has_dla: true
+    notes: "JetPack 6.x + TRT 10，可跑 VLM / Live Llava"

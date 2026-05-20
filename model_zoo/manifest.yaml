@@ -1,0 +1,136 @@
+# model_zoo/manifest.yaml — 模型 × 平台 × 性能矩阵
+# benchmark_tuner 据此决定候选 + 上游下载地址
+
+models:
+
+  # ============ Detection ============
+  yolo11n_k230_320_int8:
+    task: detection
+    platform: k230
+    model_format: kmodel
+    imgsz: 320
+    quant: int8
+    classes: 80
+    coco_mAP50: 0.45      # 量化后估算
+    latency_ms: 35
+    size_mb: 4
+    upstream:
+      kmodel: https://kendryte-download.canaan-creative.com/developer/k230/yolo_files/test_yolo11.zip
+      onnx_source: ultralytics yolo11n.pt
+    convert_cmd: "python scripts/convert.py --target k230 --onnx best.onnx --imgsz 320 --mode run"
+
+  yolo11n_maixcam_320_int8:
+    task: detection
+    platform: maixcam
+    model_format: cvimodel
+    imgsz: 320
+    quant: int8
+    classes: 80
+    coco_mAP50: 0.45
+    latency_ms: 25
+    size_mb: 5
+    upstream:
+      maixhub: https://maixhub.com/model/zoo/453
+      onnx_source: ultralytics yolo11n.pt
+    convert_cmd: "python scripts/convert.py --target maixcam --onnx best.onnx --imgsz 320 --mode run"
+
+  yolo11s_maixcam2_640_int8:
+    task: detection
+    platform: maixcam2
+    model_format: axmodel
+    imgsz: 640
+    quant: int8
+    classes: 80
+    coco_mAP50: 0.52
+    latency_ms: 11
+    size_mb: 12
+    upstream:
+      maixhub: https://maixhub.com/model/convert
+    convert_cmd: "python scripts/convert.py --target maixcam2 --onnx best.onnx --imgsz 640 --mode run"
+
+  yolo11s_rk3588_640_int8:
+    task: detection
+    platform: rk3588
+    model_format: rknn
+    imgsz: 640
+    quant: int8
+    classes: 80
+    coco_mAP50: 0.52
+    latency_ms: 12      # 三核
+    size_mb: 11
+    upstream:
+      rknn_model_zoo: https://github.com/airockchip/rknn_model_zoo/tree/main/examples/yolo11
+    convert_cmd: "yolo export model=yolo11s.pt format=rknn name=rk3588 imgsz=640 int8=True"
+
+  yolo11m_jetson_640_fp16:
+    task: detection
+    platform: jetson_orin_nano_super
+    model_format: engine
+    imgsz: 640
+    quant: fp16
+    classes: 80
+    coco_mAP50: 0.62
+    latency_ms: 15
+    size_mb: 40
+    upstream:
+      ultralytics: yolo11m.pt
+    convert_cmd: "yolo export model=yolo11m.pt format=engine half=True imgsz=640 device=0"
+
+  # ============ Tracking ============（附属于 detection，不单独列模型）
+  # BoxMOT 使用 detection 模型 + osnet ReID
+
+  osnet_x0_25_msmt17_jetson:
+    task: reid
+    platform: jetson_orin_nano_super
+    model_format: engine
+    imgsz: 256
+    quant: fp16
+    coco_mAP50: null    # ReID 指标用 Top-1
+    latency_ms: 3
+    size_mb: 5
+    upstream:
+      boxmot: https://github.com/mikel-brostrom/boxmot
+      reid_url: https://kaiyangzhou.github.io/deep-person-reid/
+
+  # ============ OCR ============
+  ppocr_v4_mobile_det_k230:
+    task: ocr_det
+    platform: k230
+    model_format: kmodel
+    imgsz: 320
+    quant: int8
+    char_dict: ppocr_keys_v1
+    hmean: 0.78          # OCR 检测指标
+    latency_ms: 50
+    size_mb: 3
+    upstream:
+      maixhub: https://maixhub.com/model/zoo
+      paddle: PaddleOCR/ppocr_mobile_det_v4
+
+  ppocr_v4_mobile_rec_k230:
+    task: ocr_rec
+    platform: k230
+    model_format: kmodel
+    imgsz: [48, 320]
+    quant: int8
+    acc: 0.85
+    latency_ms: 30
+    size_mb: 5
+    upstream:
+      paddle: PaddleOCR/ppocr_mobile_rec_v4
+
+  # 其他 OCR 模型... 实施时补全 maixcam/maixcam2/rk3588/jetson
+  # 此处 R3 实施可补
+
+# ============ 元数据 ============
+_meta:
+  version: "1.0"
+  last_updated: "2026-05-20"
+  schema_version: r3
+  policies_dependency: task_policy.yaml v1.0
+
+# ============ 使用示例 ============
+# benchmark_tuner 选模型时：
+#   1. 读 task_policy.yaml 拿到 model_zoo_key (如 yolo11s_rk3588_640_int8)
+#   2. 在本文件查 latency_ms / size_mb / convert_cmd
+#   3. 若已下载则跳过转换，否则走 convert.py

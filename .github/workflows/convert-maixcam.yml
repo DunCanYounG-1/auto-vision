@@ -1,0 +1,63 @@
+name: Convert ONNX → cvimodel (MaixCAM / Pro)
+
+# 走 sophgo/tpuc_dev Docker
+
+on:
+  workflow_dispatch:
+
+jobs:
+  convert:
+    runs-on: ubuntu-22.04
+    container:
+      image: sophgo/tpuc_dev:v3.2
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download ONNX
+        uses: actions/download-artifact@v4
+        with:
+          name: model-onnx
+          path: weights/
+
+      - name: model_transform
+        working-directory: weights
+        run: |
+          ONNX=$(ls *.onnx | head -1)
+          NAME=$(basename $ONNX .onnx)
+          model_transform \
+            --model_name $NAME \
+            --model_def $ONNX \
+            --input_shapes "[[1,3,640,640]]" \
+            --mean "0.0,0.0,0.0" \
+            --scale "0.0039216,0.0039216,0.0039216" \
+            --pixel_format rgb \
+            --mlir $NAME.mlir
+
+      - name: prepare calib
+        working-directory: weights
+        run: |
+          mkdir -p calib
+          python3 -c "
+          import numpy as np, cv2
+          for i in range(20):
+              cv2.imwrite(f'calib/{i:03d}.jpg', (np.random.rand(640,640,3)*255).astype('uint8'))
+          "
+
+      - name: run_calibration
+        working-directory: weights
+        run: |
+          NAME=$(ls *.mlir | head -1 | sed 's/.mlir//')
+          run_calibration $NAME.mlir --dataset calib --input_num 20 -o $NAME.cali_table
+
+      - name: model_deploy INT8
+        working-directory: weights
+        run: |
+          NAME=$(ls *.mlir | head -1 | sed 's/.mlir//')
+          model_deploy --mlir $NAME.mlir --quantize INT8 \
+            --calibration_table $NAME.cali_table \
+            --chip cv181x --model ${NAME}.cvimodel
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-cvimodel-maixcam
+          path: weights/*.cvimodel

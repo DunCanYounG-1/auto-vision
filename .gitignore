@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Claude local settings
+.claude/settings.local.json
+
+# 开发迭代草稿
+.iter/
+
+# 模型与权重产物
+*.onnx
+*.kmodel
+*.cvimodel
+*.axmodel
+*.rknn
+*.engine
+*.pt
+*.pth
+
+# OS
+.DS_Store
+Thumbs.db

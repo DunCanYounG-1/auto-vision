@@ -1,0 +1,66 @@
+name: Convert ONNX → RKNN (RK3588)
+
+# rknn-toolkit2 必须 x86 Linux
+
+on:
+  workflow_run:
+    workflows: ["Export ONNX (PC stage)"]
+    types: [completed]
+  workflow_dispatch:
+
+jobs:
+  convert:
+    runs-on: ubuntu-22.04
+    if: ${{ github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Download ONNX artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: model-onnx
+          path: weights/
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install rknn-toolkit2
+        run: |
+          pip install --upgrade pip
+          # 用官方 wheel（请按需更新版本）
+          git clone --depth=1 https://github.com/airockchip/rknn-toolkit2.git /tmp/rk
+          pip install /tmp/rk/rknn-toolkit2/packages/rknn_toolkit2-2.3.0-cp310-cp310-linux_x86_64.whl || \
+            pip install /tmp/rk/rknn-toolkit2/packages/*cp310*linux_x86_64.whl
+
+      - name: Convert
+        run: |
+          ONNX=$(ls weights/*.onnx | head -1)
+          # 准备一个最小校准集（生产应放真实图）
+          mkdir -p calib && python -c "
+          import numpy as np, cv2, os
+          for i in range(20):
+              img = (np.random.rand(640,640,3)*255).astype('uint8')
+              cv2.imwrite(f'calib/{i:03d}.jpg', img)
+          "
+          python -c "
+          from rknn.api import RKNN
+          import glob
+          r = RKNN(verbose=True)
+          r.config(mean_values=[[0,0,0]], std_values=[[255,255,255]],
+                   target_platform='rk3588',
+                   quantized_dtype='asymmetric_quantized-8')
+          r.load_onnx(model='$ONNX')
+          with open('dataset.txt','w') as f:
+              f.write('\n'.join(glob.glob('calib/*.jpg')))
+          r.build(do_quantization=True, dataset='dataset.txt')
+          r.export_rknn('weights/model_rk3588.rknn')
+          r.release()
+          "
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-rknn-rk3588
+          path: weights/*.rknn
